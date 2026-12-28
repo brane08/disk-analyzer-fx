@@ -143,6 +143,108 @@ class CliTest {
         assertTrue(r.err().contains("nope"));
     }
 
+    private static void writeBytes(Path file, byte[] content) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.write(file, content);
+    }
+
+    @Test
+    void dupesListsGroupsWithReclaimableSpace(@TempDir Path tmp) throws IOException {
+        byte[] same = new byte[5_000];
+        same[0] = 7;
+        writeBytes(tmp.resolve("a/one.bin"), same);
+        writeBytes(tmp.resolve("b/two.bin"), same);
+        byte[] other = new byte[5_000];
+        other[0] = 9;
+        writeBytes(tmp.resolve("c/three.bin"), other);
+
+        Result r = run("dupes", tmp.toString(), "--min-size", "1K", "--no-color");
+
+        assertEquals(0, r.code(), r.err());
+        assertTrue(r.out().contains("2 × 4.9 KB"), r.out());
+        assertTrue(r.out().contains("reclaim 4.9 KB"), r.out());
+        assertTrue(r.out().contains("one.bin") && r.out().contains("two.bin"), r.out());
+        assertFalse(r.out().contains("three.bin"), r.out());
+        assertTrue(r.out().contains("1 duplicate groups"), r.out());
+    }
+
+    @Test
+    void dupesRespectsMinSizeAndReportsNone(@TempDir Path tmp) throws IOException {
+        byte[] same = new byte[5_000];
+        writeBytes(tmp.resolve("a.bin"), same);
+        writeBytes(tmp.resolve("b.bin"), same);
+
+        Result r = run("dupes", tmp.toString(), "--min-size", "1M", "--no-color");
+
+        assertEquals(0, r.code(), r.err());
+        assertTrue(r.out().contains("No duplicates found."), r.out());
+    }
+
+    @Test
+    void dupesLimitsGroupsShown(@TempDir Path tmp) throws IOException {
+        for (int g = 0; g < 3; g++) {
+            byte[] content = new byte[2_000 + g];
+            writeBytes(tmp.resolve("g" + g + "/a.bin"), content);
+            writeBytes(tmp.resolve("g" + g + "/b.bin"), content);
+        }
+
+        Result r = run("dupes", tmp.toString(), "--min-size", "1K", "-n", "1", "--threads", "2", "--no-color");
+
+        assertEquals(0, r.code(), r.err());
+        assertTrue(r.out().contains("and 2 more groups"), r.out());
+        assertTrue(r.out().contains("3 duplicate groups"), r.out());
+    }
+
+    @Test
+    void dupesWithCacheWorksTwice(@TempDir Path tmp) throws IOException {
+        byte[] same = new byte[5_000];
+        writeBytes(tmp.resolve("data/a.bin"), same);
+        writeBytes(tmp.resolve("data/b.bin"), same);
+        String cache = tmp.resolve("cache/hashes").toString();
+
+        Result first = run("dupes", tmp.resolve("data").toString(), "--min-size", "1K", "--cache", cache,
+                "--no-color");
+        Result second = run("dupes", tmp.resolve("data").toString(), "--min-size", "1K", "--cache", cache,
+                "--no-color");
+
+        assertEquals(0, first.code(), first.err());
+        assertEquals(first.out(), second.out());
+        assertTrue(second.out().contains("1 duplicate groups"), second.out());
+    }
+
+    @Test
+    void dupesWithUnusableCacheExitsOne(@TempDir Path tmp) throws IOException {
+        writeBytes(tmp.resolve("data/a.bin"), new byte[10]);
+        Path blocker = tmp.resolve("file");
+        Files.writeString(blocker, "x");
+
+        Result r = run("dupes", tmp.resolve("data").toString(), "--cache", blocker.resolve("db").toString(),
+                "--no-color");
+
+        assertEquals(1, r.code());
+        assertTrue(r.err().contains("cannot open cache"), r.err());
+    }
+
+    @Test
+    void dupesRejectsBadArguments(@TempDir Path tmp) {
+        assertEquals(2, run("dupes", tmp.toString(), "--min-size", "lots", "--no-color").code());
+        assertEquals(2, run("dupes", tmp.toString(), "--min-size", "-5", "--no-color").code());
+        assertEquals(2, run("dupes", tmp.toString(), "-n", "-1", "--no-color").code());
+        assertEquals(2, run("dupes", tmp.resolve("nope").toString(), "--no-color").code());
+    }
+
+    @Test
+    void parseSizeUnderstandsSuffixes() {
+        assertEquals(10, DupesCommand.parseSize("10"));
+        assertEquals(10, DupesCommand.parseSize("10B"));
+        assertEquals(1024, DupesCommand.parseSize("1k"));
+        assertEquals(64 * 1024, DupesCommand.parseSize(" 64KB "));
+        assertEquals(1L << 20, DupesCommand.parseSize("1M"));
+        assertEquals(2L << 30, DupesCommand.parseSize("2G"));
+        assertEquals(1L << 40, DupesCommand.parseSize("1T"));
+        assertEquals(0, DupesCommand.parseSize("0"));
+    }
+
     @Test
     void noColorHasNoEscapeCodes(@TempDir Path tmp) throws IOException {
         write(tmp.resolve("a/f"), 10);

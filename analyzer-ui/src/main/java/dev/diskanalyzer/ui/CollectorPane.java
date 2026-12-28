@@ -9,9 +9,7 @@ import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -33,6 +31,7 @@ public final class CollectorPane extends VBox {
     private final Button deleteBtn = new Button("Delete Permanently", Icons.of("mdi2d-delete-forever"));
     private final Button clearBtn = new Button("Clear");
     private boolean cleaning;
+    Dialogs dialogs = Dialogs.FX;
 
     public CollectorPane(Collector collector, Cleaner cleaner, Runnable onCleaned) {
         this.collector = collector;
@@ -107,7 +106,7 @@ public final class CollectorPane extends VBox {
         summary.setText(cleaning ? "Cleaning…" : empty ? "Nothing to reclaim"
                 : view.size() + " item(s) — " + FileNode.human(collector.reclaimableBytes()) + " to reclaim");
         boolean locked = empty || cleaning;
-        boolean trashOk = Cleaner.trashAvailable();
+        boolean trashOk = cleaner.canTrash();
         trashBtn.setText(trashOk ? "Move to Trash" : "Move to Trash (unavailable on this system)");
         trashBtn.setDisable(locked || !trashOk);
         deleteBtn.setDisable(locked);
@@ -120,14 +119,10 @@ public final class CollectorPane extends VBox {
         view.stream().limit(15).forEach(n -> paths.append("\n• ").append(n.path()));
         if (view.size() > 15) paths.append("\n… and ").append(view.size() - 15).append(" more");
         boolean permanent = mode == Mode.PERMANENT;
-        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+        if (!dialogs.confirm(permanent ? "Delete permanently" : "Move to Trash",
                 (permanent ? "Permanently delete " : "Move to Trash ") + view.size() + " item(s) ("
                         + FileNode.human(collector.reclaimableBytes()) + ")?"
-                        + (permanent ? " This cannot be undone." : "") + paths,
-                ButtonType.OK, ButtonType.CANCEL);
-        confirm.setHeaderText(permanent ? "Delete permanently" : "Move to Trash");
-        useScaledGraphic(confirm, "mdi2h-help-circle-outline");
-        if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+                        + (permanent ? " This cannot be undone." : "") + paths)) return;
         java.util.List<FileNode> items = java.util.List.copyOf(collector.items());
         cleaning = true;
         refresh();
@@ -161,17 +156,7 @@ public final class CollectorPane extends VBox {
                 msg.append("\n• ").append(f.getKey()).append(" — ").append(f.getValue());
             }
         }
-        Alert done = new Alert(result.failed().isEmpty() ? Alert.AlertType.INFORMATION : Alert.AlertType.WARNING,
-                msg.toString(), ButtonType.OK);
-        done.setHeaderText(mode == Mode.TRASH ? "Moved to Trash" : "Deleted");
-        useScaledGraphic(done, result.failed().isEmpty() ? "mdi2i-information-outline" : "mdi2a-alert-outline");
-        done.showAndWait();
+        dialogs.result(!result.failed().isEmpty(), mode == Mode.TRASH ? "Moved to Trash" : "Deleted", msg.toString());
         onCleaned.run();
-    }
-
-    /** Replaces the stock fixed-size dialog image with a font icon that scales with the UI; keeps the stock one if unavailable. */
-    private static void useScaledGraphic(Alert alert, String literal) {
-        javafx.scene.Node graphic = Icons.dialog(literal);
-        if (graphic != null) alert.setGraphic(graphic);
     }
 }

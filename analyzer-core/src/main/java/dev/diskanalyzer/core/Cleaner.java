@@ -23,14 +23,25 @@ public final class Cleaner {
 
     private final ProtectedPaths protectedPaths;
     private final Trasher trasher;
+    private final boolean defaultTrasher;
 
     public Cleaner(ProtectedPaths protectedPaths, Trasher trasher) {
-        this.protectedPaths = protectedPaths;
-        this.trasher = trasher;
+        this(protectedPaths, trasher, false);
     }
 
     public Cleaner(ProtectedPaths protectedPaths) {
-        this(protectedPaths, Cleaner::desktopTrash);
+        this(protectedPaths, Cleaner::desktopTrash, true);
+    }
+
+    private Cleaner(ProtectedPaths protectedPaths, Trasher trasher, boolean defaultTrasher) {
+        this.protectedPaths = protectedPaths;
+        this.trasher = trasher;
+        this.defaultTrasher = defaultTrasher;
+    }
+
+    /** Whether this cleaner can move to Trash: always with an injected trasher, else {@link #trashAvailable()}. */
+    public boolean canTrash() {
+        return !defaultTrasher || trashAvailable();
     }
 
     private static volatile Boolean trashAvailable;

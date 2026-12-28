@@ -1,9 +1,11 @@
 package dev.diskanalyzer.cli;
 
+import dev.diskanalyzer.core.DuplicateGroup;
 import dev.diskanalyzer.core.FileNode;
 import picocli.CommandLine.Help.Ansi;
 import picocli.CommandLine.Help.Ansi.Style;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -72,6 +74,30 @@ public final class Render {
         for (FileNode n : hits) {
             sb.append(line(root, n, ansi));
         }
+        return sb.toString();
+    }
+
+    /** Duplicate groups (already ordered by reclaimable bytes) with paths relative to {@code root}. */
+    public static String dupes(FileNode root, List<DuplicateGroup> groups, int limit, Ansi ansi) {
+        if (groups.isEmpty()) return "No duplicates found." + System.lineSeparator();
+        int shown = limit <= 0 ? groups.size() : Math.min(limit, groups.size());
+        StringBuilder sb = new StringBuilder();
+        for (DuplicateGroup g : groups.subList(0, shown)) {
+            sb.append(paint(ansi, g.paths().size() + " × " + FileNode.human(g.size()), Style.bold))
+                    .append("  ")
+                    .append(paint(ansi, "reclaim " + FileNode.human(g.reclaimableBytes()), Style.fg_yellow))
+                    .append(System.lineSeparator());
+            for (Path p : g.paths()) {
+                sb.append("  ").append(root.path().relativize(p)).append(System.lineSeparator());
+            }
+        }
+        if (groups.size() > shown) {
+            sb.append(paint(ansi, "… and " + (groups.size() - shown) + " more groups", Style.faint))
+                    .append(System.lineSeparator());
+        }
+        long total = groups.stream().mapToLong(DuplicateGroup::reclaimableBytes).sum();
+        sb.append(groups.size()).append(" duplicate groups, ").append(FileNode.human(total))
+                .append(" reclaimable").append(System.lineSeparator());
         return sb.toString();
     }
 

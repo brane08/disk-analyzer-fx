@@ -62,6 +62,7 @@ public final class App extends Application {
     private final Button themeBtn = new Button("", Icons.of("mdi2t-theme-light-dark"));
     private UnreadableBanner banner;
     private CollectorPane collectorPane;
+    private DuplicatesPane duplicatesPane;
     private FileNode view;
     private boolean syncing;
 
@@ -78,6 +79,8 @@ public final class App extends Application {
         Path home = Path.of(System.getProperty("user.home"));
         collectorPane = new CollectorPane(collector, new Cleaner(new ProtectedPaths(home)), this::rescanLast);
         CachesPane cachesPane = new CachesPane(new CacheCatalog(home), collectorPane::add);
+        duplicatesPane = new DuplicatesPane(() -> scan.runningProperty().get() ? null : scan.rootProperty().get(), new Cleaner(new ProtectedPaths(home)),
+                home.resolve(".cache").resolve("disk-analyzer").resolve("hashes"), this::rescanLast);
         banner = new UnreadableBanner(getHostServices());
 
         progress.setPrefWidth(120);
@@ -100,10 +103,12 @@ public final class App extends Application {
 
         Tab collectorTab = new Tab("Collector", collectorPane);
         Tab cachesTab = new Tab("Caches", cachesPane);
+        Tab duplicatesTab = new Tab("Duplicates", duplicatesPane);
         collectorTab.setClosable(false);
         cachesTab.setClosable(false);
-        TabPane side = new TabPane(collectorTab, cachesTab);
-        side.setPrefWidth(280);
+        duplicatesTab.setClosable(false);
+        TabPane side = new TabPane(collectorTab, cachesTab, duplicatesTab);
+        side.setPrefWidth(320);
 
         SplitPane split = new SplitPane(table, sunburst, side);
         split.setDividerPositions(0.36, 0.78);
@@ -182,6 +187,7 @@ public final class App extends Application {
             sunburst.setCurrent(null);
             crumbs.setSelectedCrumb(null);
             search.setIndex(null);
+            duplicatesPane.reset();
             banner.update(null);
             return;
         }
